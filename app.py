@@ -268,3 +268,235 @@ else:
                 st.caption("No airline delay data available for this chart.")
         else:
             st.caption("'Reporting_Airline' column not found in view.")
+# --- Statistics & Reference-Style Charts (Paste at line 210) ---
+import plotly.graph_objects as go
+
+st.divider()
+st.subheader("Key Statistics")
+
+if view.empty:
+    st.info("No rows match the current filters.")
+else:
+    total_flights = len(view)
+    cancelled_rate = (
+        view["Cancelled"].mean() * 100
+        if "Cancelled" in view.columns
+        else 0.0
+    )
+
+    if delay_col and delay_col in view.columns:
+        valid_delays = view[delay_col].dropna()
+        ontime_pct = (valid_delays <= 15).mean() * 100 if len(valid_delays) else 0.0
+        median_delay = valid_delays.median() if len(valid_delays) else 0.0
+        mean_delay = valid_delays.mean() if len(valid_delays) else 0.0
+        late_1hr_pct = (valid_delays >= 60).mean() * 100 if len(valid_delays) else 0.0
+        p90_delay = valid_delays.quantile(0.90) if len(valid_delays) else 0.0
+        iqr_delay = (
+            valid_delays.quantile(0.75) - valid_delays.quantile(0.25)
+            if len(valid_delays)
+            else 0.0
+        )
+    else:
+        valid_delays = pd.Series(dtype=float)
+        ontime_pct = median_delay = mean_delay = late_1hr_pct = p90_delay = iqr_delay = 0.0
+
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric("Scheduled flights", f"{total_flights:,}")
+    k2.metric("On-time arrival", f"{ontime_pct:.1f}%")
+    k3.metric("Cancellation rate", f"{cancelled_rate:.2f}%")
+    k4.metric("Median arrival delay", f"{median_delay:.0f} min")
+    k5.metric("Flights 1+ hr late", f"{late_1hr_pct:.1f}%")
+
+    with st.expander("More descriptive statistics"):
+        stats_df = pd.DataFrame({
+            "Metric": [
+                "Mean Delay (min)",
+                "Median Delay (min)",
+                "IQR (Q3 - Q1, min)",
+                "90th Percentile Delay (min)",
+                "Std. Deviation (min)",
+            ],
+            "Value": [
+                round(mean_delay, 2),
+                round(median_delay, 2),
+                round(iqr_delay, 2),
+                round(p90_delay, 2),
+                round(valid_delays.std(), 2) if len(valid_delays) else 0.0,
+            ],
+        })
+        st.dataframe(stats_df, hide_index=True, width="stretch")
+
+    st.subheader("Delay & Reliability Charts")
+
+    # Resolve departure hour column if available
+    if "DepHour" in view.columns:
+        hour_series = pd.to_numeric(view["DepHour"], errors="coerce")
+    elif "CRSDepTime" in view.columns:
+        hour_series = (
+            pd.to_numeric(view["CRSDepTime"], errors="coerce") // 100
+        )
+    else:
+        hour_series = None
+
+    row1_left, row1_right = st.columns(2)
+
+    # 1. On-time arrival %, 7-day rolling average by Origin
+    with row1_left:
+        if (
+            delay_col
+            and delay_col in view.columns
+            and "FlightDate" in view.columns
+            and "Origin" in view.columns
+        ):
+            rolling_df = (
+                view.assign(
+                    _date=pd.to_datetime(view["FlightDate"], errors="coerce").dt.normalize(),
+                    _ontime=(view[delay_col] <= 15).astype(float) * 100,
+                )
+                .dropna(subset=["_date", "_ontime", "Origin"])
+                .groupby(["Origin", "_date"], as_index=False)["_ontime"]
+                .mean()
+                .sort_values("_date")
+            )
+            rolling_df["Rolling7d"] = (
+                rolling_df.groupby("Origin")["_ontime"]
+                .transform(lambda s: s.rolling(7, min_periods=1).mean())
+            )
+            if not rolling_df.empty:
+                fig_roll = px.line(
+                    rolling_df,
+                    x="_date",
+                    y="Rolling7d",
+                    color="Origin",
+                    title="On-time arrival %, 7-day rolling average",
+                    labels={
+                        "_date": "Date",
+                        "Rolling7d": "% on time (7-day avg)",
+                        "Origin": "Airport",
+                    },
+                )
+                fig_roll.update_layout(height=360, margin=dict(t=45, b=40))
+                st.plotly_chart(fig_roll, width="stretch")
+            else:
+                st.caption("Not enough date/origin data for 7-day rolling average.")
+        else:
+            st.caption("Requires 'FlightDate', 'Origin', and delay column.")
+
+    # 2. On-time % by scheduled departure hour
+    with row1_right:
+        if delay_col and delay_col in view.columns and hour_series is not None:
+            hr_df = (
+                view.assign(
+                    _hour=hour_series,
+                    _ontime=(view[delay_col] <= 15).astype(float) * 100,
+                )
+                .dropna(subset=["_hour", "_ontime"])
+            )
+            hr_df = hr_df[(hr_df["_hour"] >= 0) & (hr_df["_hour"] <= 23)]
+            hr_summary = (
+                hr_df.groupby("_hour", as_index=False)["_ontime"]
+                .mean()
+                .sort_values("_hour")
+            )
+            if not hr_summary.empty:
+                fig_hr = px.bar(
+                    hr_summary,
+                    x="_hour",
+                    y="_ontime",
+                    color="_ontime",
+                    color_continuous_scale="RdYlGn",
+                    range_color=[40, 95],
+                    title="On-time % by scheduled departure hour",
+                    labels={
+                        "_hour": "Scheduled departure hour (0–23)",
+                        "_ontime": "% on time",
+                    },
+                )
+                fig_hr.update_layout(
+                    height=360,
+                    coloraxis_showscale=False,
+                    xaxis=dict(dtick=1),
+                    margin=dict(t=45, b=40),
+                )
+                st.plotly_chart(fig_hr, width="stretch")
+            else:
+                st.caption("No departure hour data available.")
+        else:
+            st.caption("No departure hour column ('DepHour' or 'CRSDepTime') found.")
+
+    row2_left, row2_right = st.columns(2)
+
+    # 3. What causes the delays? (Stacked % bar over time)
+    with row2_left:
+        cause_cols = {
+            "CarrierDelay": "Carrier",
+            "LateAircraftDelay": "Late aircraft",
+            "NASDelay": "National Air System",
+            "SecurityDelay": "Security",
+            "WeatherDelay": "Weather",
+        }
+        available_causes = [c for c in cause_cols if c in view.columns]
+        if available_causes and "FlightDate" in view.columns:
+            c_df = view[["FlightDate"] + available_causes].copy()
+            c_df["_period"] = pd.to_datetime(c_df["FlightDate"], errors="coerce").dt.to_period("M").dt.to_timestamp()
+            for c in available_causes:
+                c_df[c] = pd.to_numeric(c_df[c], errors="coerce").fillna(0).clip(lower=0)
+            monthly_causes = c_df.dropna(subset=["_period"]).groupby("_period", as_index=False)[available_causes].sum()
+            row_totals = monthly_causes[available_causes].sum(axis=1).replace(0, pd.NA)
+            for c in available_causes:
+                monthly_causes[cause_cols[c]] = (monthly_causes[c] / row_totals) * 100
+
+            melted = monthly_causes.melt(
+                id_vars="_period",
+                value_vars=[cause_cols[c] for c in available_causes],
+                var_name="Cause",
+                value_name="Pct",
+            ).dropna(subset=["Pct"])
+
+            if not melted.empty:
+                fig_cause = px.bar(
+                    melted,
+                    x="_period",
+                    y="Pct",
+                    color="Cause",
+                    title="What causes the delays?",
+                    labels={"_period": "", "Pct": "% of delay-cause minutes"},
+                )
+                fig_cause.update_layout(
+                    barmode="stack",
+                    height=360,
+                    yaxis=dict(range=[0, 100]),
+                    margin=dict(t=45, b=40),
+                )
+                st.plotly_chart(fig_cause, width="stretch")
+            else:
+                st.caption("No delay-cause minutes recorded for this selection.")
+        else:
+            st.caption("Delay-cause columns ('CarrierDelay', 'WeatherDelay', etc.) not in dataset.")
+
+    # 4. Arrival delay distribution (On time vs 15+ min late)
+    with row2_right:
+        if delay_col and delay_col in view.columns:
+            dist_df = view[[delay_col]].dropna().copy()
+            dist_df["_delay"] = pd.to_numeric(dist_df[delay_col], errors="coerce")
+            dist_df = dist_df.dropna(subset=["_delay"])
+            dist_df["Status"] = dist_df["_delay"].apply(
+                lambda x: "15+ min late" if x > 15 else "On time"
+            )
+            # Clip extreme tail slightly for readability like the reference chart
+            dist_df["_delay_clipped"] = dist_df["_delay"].clip(-60, 210)
+            if not dist_df.empty:
+                fig_dist = px.histogram(
+                    dist_df,
+                    x="_delay_clipped",
+                    color="Status",
+                    nbins=65,
+                    barmode="overlay",
+                    color_discrete_map={"On time": "#2c5aa0", "15+ min late": "#c0392b"},
+                    title="Arrival delay distribution",
+                    labels={"_delay_clipped": "Arrival delay (min)", "count": "Flights"},
+                )
+                fig_dist.update_layout(height=360, margin=dict(t=45, b=40))
+                st.plotly_chart(fig_dist, width="stretch")
+            else:
+                st.caption("No delay values available for distribution.")
