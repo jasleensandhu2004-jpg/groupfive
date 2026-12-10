@@ -4,7 +4,6 @@ Exploratory data analysis and statistical summary of Florida flight delays and c
 
 ## Contents
 - `info450final (3).ipynb` — Jupyter Notebook with data cleaning, exploratory analysis, and visualizations
-- `flights_Florida (1).csv`, `carriers (2).csv`, `airports (2).csv` — Source datasets
 
 ## Key Takeaways
 - On time rates peaked near 90% in September and October and hit their lowest points in July and March, while delays piled up through the day peaking on Sunday evenings, where our heatmap hit its darkest red at, while Tuesday and Wednesday stayed the best.
