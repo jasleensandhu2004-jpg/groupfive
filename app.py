@@ -27,7 +27,7 @@ df = load_flights(DATA_PATH)
 # --- Header & Team Credit ---
 st.title("Florida Flights: Departure & Delay Guide")
 st.markdown(
-    "**Team:** Riley Mitchell, Tahir Ali, Michael Frasketi, Jasleen Sandhu"
+    "NFO 450 Fall 2026 Team: Riley Mitchell, Tahir Ali, Michael Frasketi, Jasleen Sandhu"
 )
 st.info(
     "Built for travelers and travel managers comparing flight reliability across Florida "
