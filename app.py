@@ -27,7 +27,7 @@ df = load_flights(DATA_PATH)
 # --- Header & Team Credit ---
 st.title("Florida Flights: Departure & Delay Guide")
 st.markdown(
-    "NFO 450 Fall 2026 Team: Riley Mitchell, Tahir Ali, Michael Frasketi, Jasleen Sandhu"
+    "NFO450 Fall 2026 Team: Riley Mitchell, Tahir Ali, Michael Frasketi, Jasleen Sandhu"
 )
 st.info(
     "Built for travelers and travel managers comparing flight reliability across Florida "
@@ -207,3 +207,63 @@ if group_cols and delay_col:
     )
 else:
     st.dataframe(view.head(200), width="stretch", hide_index=True)
+# --- Additional Charts (Paste at line 210) ---
+st.divider()
+st.subheader("Visual Breakdown")
+
+if view.empty or not delay_col or delay_col not in view.columns:
+    st.info("No data available to render charts for the current selection.")
+else:
+    col_left, col_right = st.columns(2)
+
+    # Chart 1: On-Time Arrival Rate (<= 15 min) by Origin Airport
+    with col_left:
+        if "Origin" in view.columns:
+            ontime_by_origin = (
+                view.groupby("Origin", observed=False)[delay_col]
+                .apply(lambda s: (s <= 15).mean() * 100)
+                .dropna()
+                .sort_values(ascending=False)
+            )
+            if not ontime_by_origin.empty:
+                fig, ax = plt.subplots(figsize=(6, 4))
+                ontime_by_origin.plot(kind="bar", ax=ax, color="#2b8cbe", edgecolor="black")
+                ax.set_title("On-Time Rate (≤ 15 min) by Origin")
+                ax.set_ylabel("On-Time Flights (%)")
+                ax.set_xlabel("Origin Airport")
+                ax.set_ylim(0, 100)
+                ax.tick_params(axis="x", rotation=0)
+                for container in ax.containers:
+                    ax.bar_label(container, fmt="%.1f%%", padding=3, fontsize=8)
+                plt.tight_layout()
+                st.pyplot(fig)
+                plt.close(fig)
+            else:
+                st.caption("No origin data available for this chart.")
+        else:
+            st.caption("'Origin' column not found in view.")
+
+    # Chart 2: Mean Delay Minutes by Airline
+    with col_right:
+        if "Reporting_Airline" in view.columns:
+            airline_mean_delay = (
+                view.groupby("Reporting_Airline", observed=False)[delay_col]
+                .mean()
+                .dropna()
+                .sort_values(ascending=True)
+            )
+            if not airline_mean_delay.empty:
+                fig, ax = plt.subplots(figsize=(6, 4))
+                airline_mean_delay.plot(kind="barh", ax=ax, color="#4a90e2", edgecolor="black")
+                ax.set_title("Mean Delay by Airline")
+                ax.set_xlabel("Mean Delay (min)")
+                ax.set_ylabel("Airline")
+                for container in ax.containers:
+                    ax.bar_label(container, fmt="%.1f", padding=3, fontsize=8)
+                plt.tight_layout()
+                st.pyplot(fig)
+                plt.close(fig)
+            else:
+                st.caption("No airline delay data available for this chart.")
+        else:
+            st.caption("'Reporting_Airline' column not found in view.")
