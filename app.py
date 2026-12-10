@@ -3,119 +3,208 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-st.set_page_config(page_title="Florida Flight Reliability", layout="wide")
-
-# 1. Header: title, team members, and brief explanation
-st.title("Florida Flight Reliability Explorer")
-st.caption("Team: Group Five (INFO 450)")
-st.write(
-    "Explore flight punctuality, delay trends, and carrier performance across Florida "
-    "using the cleaned dataset. Filter by airport, airline, and date range to inspect "
-    "interactive charts and a live summary table."
+st.set_page_config(
+    page_title="Florida Flights — Traveler & Travel Manager View",
+    page_icon="🛫",
+    layout="wide",
 )
 
-# 2. Load cleaned data (expects data/flights_clean.csv in your repo folder)
 DATA_PATH = Path(__file__).parent / "data" / "flights_clean.csv"
 
 
 @st.cache_data
-def load_data(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path)
-    # Adjust column names below to match your exact Phase 3 cleaned columns
-    for col in ["flight_date", "FL_DATE", "date"]:
-        if col in df.columns:
-            df["_date"] = pd.to_datetime(df[col], errors="coerce")
-            break
+def load_flights(csv_path: Path) -> pd.DataFrame:
+    if not csv_path.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(csv_path, low_memory=False)
+    if "FlightDate" in df.columns:
+        df["FlightDate"] = pd.to_datetime(df["FlightDate"], errors="coerce")
     return df
 
 
-if not DATA_PATH.exists():
+df = load_flights(DATA_PATH)
+
+# --- Header & Team Credit ---
+st.title("Florida Flights: Departure & Delay Guide")
+st.markdown(
+    "**Team:** Riley Mitchell, Tahir Ali, Michael Frasketi, Jasleen Sandhu"
+)
+st.info(
+    "Built for travelers and travel managers comparing flight reliability across Florida "
+    "departures using the pre-cleaned `data/flights_clean.csv` dataset. Adjust the "
+    "controls below to update both charts and the summary table on this page."
+)
+
+if df.empty:
     st.error(
-        "Could not find `data/flights_clean.csv`. Save your cleaned Phase 3 file there "
-        "before running `streamlit run app.py`."
+        "Could not find `data/flights_clean.csv`. Make sure the file is saved in a "
+        "`data` subfolder inside your repository folder, then run `streamlit run app.py`."
     )
     st.stop()
 
-df = load_data(DATA_PATH)
+# --- Top Interactive Filter Strip (3 Widgets) ---
+with st.container(border=True):
+    f1, f2, f3 = st.columns([1.2, 1.5, 2.3])
 
-# Detect likely column names safely so you can easily adapt if needed
-airport_col = next((c for c in ["origin", "ORIGIN", "airport", "AIRPORT"] if c in df.columns), None)
-airline_col = next((c for c in ["carrier", "CARRIER", "airline", "AIRLINE", "op_carrier"] if c in df.columns), None)
-arr_delay_col = next((c for c in ["arr_delay", "ARR_DELAY", "arrival_delay"] if c in df.columns), None)
-
-# 3. Interactive widgets (airport selectbox, airline multiselect, date-range slider)
-c1, c2, c3 = st.columns(3)
-
-filtered = df.copy()
-
-if airport_col:
-    airports = ["All"] + sorted(filtered[airport_col].dropna().astype(str).unique().tolist())
-    selected_airport = c1.selectbox("Airport", airports)
-    if selected_airport != "All":
-        filtered = filtered[filtered[airport_col].astype(str) == selected_airport]
-
-if airline_col:
-    airlines = sorted(filtered[airline_col].dropna().astype(str).unique().tolist())
-    selected_airlines = c2.multiselect("Airlines", airlines, default=airlines[:5])
-    if selected_airlines:
-        filtered = filtered[filtered[airline_col].astype(str).isin(selected_airlines)]
-
-if "_date" in filtered.columns and filtered["_date"].notna().any():
-    min_d = filtered["_date"].min().date()
-    max_d = filtered["_date"].max().date()
-    start_d, end_d = c3.slider("Date range", min_value=min_d, max_value=max_d, value=(min_d, max_d))
-    filtered = filtered[(filtered["_date"].dt.date >= start_d) & (filtered["_date"].dt.date <= end_d)]
-
-if filtered.empty:
-    st.warning("No flights match the selected filters.")
-    st.stop()
-
-# 4. Two interactive charts + one summary table
-chart_left, chart_right = st.columns(2)
-
-if arr_delay_col:
-    with chart_left:
-        if airline_col:
-            avg_by_airline = (
-                filtered.groupby(airline_col, as_index=False)[arr_delay_col]
-                .mean(numeric_only=True)
-                .sort_values(arr_delay_col, ascending=False)
+    with f1:
+        if "Origin" in df.columns:
+            airport_options = ["All Florida Airports"] + sorted(
+                df["Origin"].dropna().unique().tolist()
             )
-            fig1 = px.bar(
-                avg_by_airline,
-                x=airline_col,
-                y=arr_delay_col,
-                title="Average Arrival Delay by Airline (mins)",
+            selected_airport = st.selectbox("Origin Airport", airport_options)
+        else:
+            selected_airport = "All Florida Airports"
+
+    with f2:
+        if "Reporting_Airline" in df.columns:
+            all_airlines = sorted(df["Reporting_Airline"].dropna().unique().tolist())
+            selected_airlines = st.multiselect(
+                "Airlines",
+                options=all_airlines,
+                default=all_airlines,
             )
         else:
-            fig1 = px.histogram(filtered, x=arr_delay_col, title="Arrival Delay Distribution (mins)")
-        st.plotly_chart(fig1, width="stretch")
+            selected_airlines = []
 
-with chart_right:
-    if "_date" in filtered.columns and arr_delay_col:
-        daily = (
-            filtered.groupby(filtered["_date"].dt.to_period("M").astype(str), as_index=False)[arr_delay_col]
-            .mean(numeric_only=True)
+    with f3:
+        if "FlightDate" in df.columns and df["FlightDate"].notna().any():
+            min_dt = df["FlightDate"].min().to_pydatetime()
+            max_dt = df["FlightDate"].max().to_pydatetime()
+            if min_dt < max_dt:
+                start_dt, end_dt = st.slider(
+                    "Flight Date Range",
+                    min_value=min_dt,
+                    max_value=max_dt,
+                    value=(min_dt, max_dt),
+                    format="MMM DD, YYYY",
+                )
+            else:
+                start_dt = end_dt = min_dt
+        else:
+            start_dt = end_dt = None
+
+# Apply filters
+view = df.copy()
+if selected_airport != "All Florida Airports" and "Origin" in view.columns:
+    view = view[view["Origin"] == selected_airport]
+if "Reporting_Airline" in view.columns and selected_airlines:
+    view = view[view["Reporting_Airline"].isin(selected_airlines)]
+if start_dt is not None and end_dt is not None and "FlightDate" in view.columns:
+    view = view[
+        (view["FlightDate"] >= pd.Timestamp(start_dt))
+        & (view["FlightDate"] <= pd.Timestamp(end_dt))
+    ]
+
+if view.empty:
+    st.warning("No flights match the current filter selection. Broaden your filters above.")
+    st.stop()
+
+# Pick available delay column safely
+delay_col = next(
+    (col for col in ["ArrDelay", "ArrDelayMinutes", "DepDelay"] if col in view.columns),
+    None,
+)
+
+# --- Two Side-by-Side Charts (Different Visual Styles) ---
+left_chart, right_chart = st.columns([1.15, 1.15])
+
+with left_chart:
+    st.subheader("On-Time Performance by Airline")
+    if delay_col and "Reporting_Airline" in view.columns:
+        airline_stats = (
+            view.groupby("Reporting_Airline", as_index=False)
+            .agg(
+                flights=("Reporting_Airline", "count"),
+                on_time_pct=(delay_col, lambda s: (s <= 15).mean() * 100),
+                avg_delay_min=(delay_col, "mean"),
+            )
+            .sort_values("on_time_pct", ascending=True)
         )
-        fig2 = px.line(daily, x="_date", y=arr_delay_col, markers=True, title="Monthly Average Arrival Delay")
-        st.plotly_chart(fig2, width="stretch")
-    elif airline_col:
-        counts = filtered[airline_col].value_counts().reset_index()
-        counts.columns = [airline_col, "flights"]
-        fig2 = px.bar(counts, x=airline_col, y="flights", title="Flight Count by Airline")
-        st.plotly_chart(fig2, width="stretch")
+        fig_bar = px.bar(
+            airline_stats,
+            x="on_time_pct",
+            y="Reporting_Airline",
+            orientation="h",
+            labels={"on_time_pct": "On-Time Arrival (<=15 min) %", "Reporting_Airline": "Airline"},
+            hover_data={"flights": True, "avg_delay_min": ":.1f", "on_time_pct": ":.1f"},
+        )
+        fig_bar.update_layout(xaxis_range=[0, 100], margin=dict(t=20, b=20))
+        st.plotly_chart(fig_bar, width="stretch")
+    else:
+        st.caption("Airline or delay columns not found in dataset.")
 
-st.subheader("Summary Table")
-if airline_col and arr_delay_col:
-    summary = (
-        filtered.groupby(airline_col, as_index=False)
+with right_chart:
+    st.subheader("Average Delay by Day of Week")
+    if delay_col:
+        day_order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        if "DayOfWeek" in view.columns:
+            day_map = {
+                1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu",
+                5: "Fri", 6: "Sat", 7: "Sun",
+            }
+            dow_df = view.copy()
+            dow_df["DayLabel"] = dow_df["DayOfWeek"].map(day_map).fillna(dow_df["DayOfWeek"].astype(str))
+        elif "FlightDate" in view.columns:
+            dow_df = view.copy()
+            dow_df["DayLabel"] = dow_df["FlightDate"].dt.day_name().str[:3]
+        else:
+            dow_df = pd.DataFrame()
+
+        if not dow_df.empty:
+            dow_stats = (
+                dow_df.groupby("DayLabel", as_index=False)
+                .agg(
+                    avg_delay=(delay_col, "mean"),
+                    flight_count=(delay_col, "count"),
+                )
+            )
+            present_days = [d for d in day_order if d in dow_stats["DayLabel"].values]
+            if present_days:
+                dow_stats["DayLabel"] = pd.Categorical(
+                    dow_stats["DayLabel"], categories=present_days, ordered=True
+                )
+                dow_stats = dow_stats.sort_values("DayLabel")
+
+            fig_line = px.line(
+                dow_stats,
+                x="DayLabel",
+                y="avg_delay",
+                markers=True,
+                labels={"DayLabel": "Day of Week", "avg_delay": f"Mean {delay_col} (min)"},
+                hover_data={"flight_count": True, "avg_delay": ":.1f"},
+            )
+            fig_line.update_layout(margin=dict(t=20, b=20))
+            st.plotly_chart(fig_line, width="stretch")
+    else:
+        st.caption("Delay column not found in dataset.")
+
+# --- Summary Table ---
+st.subheader("Filtered Route & Airline Summary")
+
+group_cols = [c for c in ["Origin", "Dest", "Reporting_Airline"] if c in view.columns]
+if group_cols and delay_col:
+    summary_tbl = (
+        view.groupby(group_cols, as_index=False)
         .agg(
-            flights=(arr_delay_col, "count"),
-            avg_delay=(arr_delay_col, "mean"),
-            median_delay=(arr_delay_col, "median"),
+            Flights=(delay_col, "count"),
+            On_Time_Pct=(delay_col, lambda s: round((s <= 15).mean() * 100, 1)),
+            Mean_Delay_Min=(delay_col, lambda s: round(s.mean(), 1)),
+            Median_Delay_Min=(delay_col, lambda s: round(s.median(), 1)),
         )
-        .round(2)
+        .sort_values("Flights", ascending=False)
     )
-    st.dataframe(summary, width="stretch")
+    st.dataframe(
+        summary_tbl,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "On_Time_Pct": st.column_config.ProgressColumn(
+                "On-Time %",
+                min_value=0,
+                max_value=100,
+                format="%.1f%%",
+            ),
+        },
+    )
 else:
-    st.dataframe(filtered.head(25), width="stretch")
+    st.dataframe(view.head(200), width="stretch", hide_index=True)
