@@ -31,8 +31,7 @@ st.markdown(
 )
 st.info(
     "Built for travelers and travel managers comparing flight reliability across Florida "
-    "departures using the pre-cleaned `data/flights_clean.csv` dataset. Adjust the "
-    "controls below to update both charts and the summary table on this page."
+    "Adjust the controls below to update both charts and the summary table on this page."
 )
 
 if df.empty:
