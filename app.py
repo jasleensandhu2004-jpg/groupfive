@@ -404,9 +404,49 @@ else:
     # --- Row 2: Delay Causes Over Time & Arrival Delay Distribution ---
     r2_col1, r2_col2 = st.columns(2)
 
-    with r2_col1:
-        cause_cols = {}
+   with r2_col1:
+        cause_cols = {
             "CarrierDelay": "Carrier",
             "LateAircraftDelay": "Late aircraft",
             "NASDelay": "National Air System",
-            "SecurityDelay":
+            "SecurityDelay": "Security",
+            "WeatherDelay": "Weather",
+        }
+        present_causes = {k: v for k, v in cause_cols.items() if k in completed_plot.columns}
+
+        if present_causes and "FlightDate" in completed_plot.columns:
+            c_df = completed_plot.dropna(subset=["FlightDate"]).copy()
+            c_df["Period"] = pd.to_datetime(c_df["FlightDate"], errors="coerce").dt.to_period("M").dt.to_timestamp()
+            c_df = c_df.dropna(subset=["Period"])
+
+            for col_name in present_causes:
+                c_df[col_name] = pd.to_numeric(c_df[col_name], errors="coerce").fillna(0).clip(lower=0)
+
+            monthly_causes = c_df.groupby("Period", as_index=False)[list(present_causes.keys())].sum()
+            row_totals = monthly_causes[list(present_causes.keys())].sum(axis=1).replace(0, np.nan)
+            for col_name in present_causes:
+                monthly_causes[col_name] = (monthly_causes[col_name] / row_totals) * 100
+
+            melted = monthly_causes.melt(
+                id_vars="Period",
+                value_vars=list(present_causes.keys()),
+                var_name="RawCause",
+                value_name="SharePct",
+            ).dropna(subset=["SharePct"])
+            melted["Cause"] = melted["RawCause"].map(present_causes)
+
+            fig_cause = px.bar(
+                melted,
+                x="Period",
+                y="SharePct",
+                color="Cause",
+                barmode="stack",
+                title="What causes the delays?",
+                labels={"Period": "Month", "SharePct": "% of delay-cause minutes"},
+                template="plotly_white",
+            )
+            fig_cause.update_yaxes(range=[0, 100])
+            fig_cause.update_layout(height=360, margin=dict(t=50, b=40, l=40, r=20))
+            st.plotly_chart(fig_cause, use_container_width=True)
+        else:
+            st.caption("Delay-cause columns (e.g., CarrierDelay, WeatherDelay) not found in dataset.")
