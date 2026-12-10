@@ -7,7 +7,7 @@ st.set_page_config(page_title="Florida Flight Reliability", layout="wide")
 
 # 1. Header: title, team members, and brief explanation
 st.title("Florida Flight Reliability Explorer")
-st.caption("Team: Jasleen Sandhu & Group Five (INFO 450)")
+st.caption("Team: Group Five (INFO 450)")
 st.write(
     "Explore flight punctuality, delay trends, and carrier performance across Florida "
     "using the cleaned dataset. Filter by airport, airline, and date range to inspect "
