@@ -398,6 +398,14 @@ else:
             fig_hr.update_xaxes(dtick=1)
             fig_hr.update_layout(height=360, coloraxis_showscale=False, margin=dict(t=50, b=40, l=40, r=20))
             st.plotly_chart(fig_hr, use_container_width=True)
+
+
+
+
+
+
+
+        
         else:
             st.caption("Departure hour column unavailable for hourly chart.")
 
